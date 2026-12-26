@@ -6,7 +6,8 @@ from tkinter import filedialog, ttk
 BG, BLUE = "#0b0b0f", "#007bff"
 root = tk.Tk(); root.title("AutoDJ Video Studio"); root.configure(bg=BG); root.geometry("720x480")
 q, proc, paused = queue.Queue(), None, False
-height, dj = tk.StringVar(value="720"), tk.StringVar()
+height, dj = tk.StringVar(value="720"), tk.StringVar(value="DJ Uncle Cee")
+recording = tk.StringVar()
 
 def button(parent, text, cmd):
     return tk.Button(parent, text=text, command=cmd, bg=BLUE, fg="white", activebackground="#3395ff", relief="flat", padx=16, pady=8)
@@ -23,6 +24,7 @@ def start():
     if not out: return
     cmd = [sys.executable, "-u", str(Path(__file__).with_name("engine.py")), folder, "-o", out,
            "--height", height.get(), "--dj", dj.get()]
+    if recording.get(): cmd += ["--drop", recording.get()]
     proc = sp.Popen(cmd, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, start_new_session=True)
     paused = False; log.delete("1.0", "end")
     threading.Thread(target=lambda p=proc: ([q.put(l) for l in p.stdout], p.wait(), q.put(f"EXIT|{p.returncode}\n")), daemon=True).start()
@@ -59,6 +61,8 @@ row = tk.Frame(root, bg=BG); row.pack(pady=8)
 label(row, "Height").pack(side="left"); ttk.Combobox(row, textvariable=height, values=["480", "720", "1080", "2160"], width=6).pack(side="left", padx=6)
 label(row, "DJ name").pack(side="left"); tk.Entry(row, textvariable=dj).pack(side="left", padx=6)
 button(row, "Pause / Resume", pause).pack(side="left", padx=4); button(row, "Cancel", cancel).pack(side="left")
+button(root, "Choose my voice tag recording", lambda: recording.set(filedialog.askopenfilename(title="Voice tag") or "")).pack()
+tk.Label(root, textvariable=recording, bg=BG, fg="white").pack()
 bar = ttk.Progressbar(root, length=680); bar.pack(pady=6)
 status = label(root, "Ready"); status.pack()
 log = tk.Text(root, bg="#15151c", fg="#cfe4ff"); log.pack(fill="both", expand=True, padx=10, pady=10)

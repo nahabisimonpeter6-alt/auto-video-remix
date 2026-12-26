@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import librosa
 from scipy.signal import butter, sosfiltfilt
+import fx as dj_fx
 
 SR = 48000
 EXT = {".mp3", ".wav", ".flac", ".aac", ".m4a", ".ogg", ".mp4", ".mkv", ".mov", ".webm", ".avi"}
@@ -125,8 +126,9 @@ def main(argv=None):
     ap.add_argument("--fps", type=int, default=30, choices=[30, 60])
     ap.add_argument("--bars", type=int, default=8)
     ap.add_argument("--preset", default="veryfast")
-    ap.add_argument("--dj", default="")
-    ap.add_argument("--drop", help="horn or voice drop played at each transition midpoint")
+    ap.add_argument("--dj", default="DJ Uncle Cee")
+    ap.add_argument("--tag", default="D J Uncle Cee, the joker in the hood!", help="words for the computer voice tag")
+    ap.add_argument("--drop", help="your recorded voice tag (replaces the computer voice)")
     o = ap.parse_args(argv)
     o.width = o.height * 16 // 9
     o.width += o.width % 2
@@ -148,8 +150,11 @@ def main(argv=None):
     if not tracks: sys.exit("No usable tracks found.")
     ref, trans = plan(tracks, o.fps, o.bars)
     print(f"Mix tempo {ref:.1f} BPM: " + " -> ".join(f"{t['title']} ({t['bpm']:.0f})" for t in tracks), flush=True)
-    drop = decode(o.drop) * 0.6 if o.drop else None
-    effects = ["fade", "slideleft", "hblur", "fadewhite", "zoomin", "pixelize"]
+    voice = dj_fx.voice_tag(o.tag, o.drop)
+    if voice is None: print("NOTE no voice tag: install espeak-ng or choose a recording", flush=True)
+    horns = [dj_fx.airhorn(), dj_fx.impact(), dj_fx.siren(), dj_fx.impact()]
+    effects = ["fade", "smoothleft", "hblur", "fadewhite", "zoomin", "circleopen", "pixelize", "radial",
+               "squeezeh", "wiperight", "dissolve", "diagtl"]
     segs = []  # (parts, frames, effect, label)
     for i, t in enumerate(tracks):
         head = trans[i - 1] if i else 0
@@ -164,9 +169,22 @@ def main(argv=None):
         for k, (parts, n, fx, label) in enumerate(segs):
             say(25 + 70 * k / len(segs), f"Rendering part {k+1}/{len(segs)}: {label}", t0)
             audio = [audio_part(t, s, n, o.fps) for t, s in parts]
-            x = audio[0] if fx is None else mix(*audio)
-            if fx and drop is not None:
-                at = len(x) // 2; m = min(len(drop), len(x) - at); x[at:at+m] += drop[:m]
+            j = k // 2  # parts alternate: body of track j, then transition j
+            beat = round(SR * 60 / ref)
+            move = dj_fx.MOVES[j % len(dj_fx.MOVES)]
+            if fx is None:
+                x = audio[0]
+                if j < len(trans):  # this body leads into a transition
+                    own = round(SR * 60 / (tracks[j]["bpm"] * tracks[j]["rate"]))
+                    if move == "loop": x = dj_fx.loop_roll(x, own)
+                    if move == "scratch": x = dj_fx.scratch(x, own)
+                    if move == "riser":
+                        r = dj_fx.riser(own)[-len(x):]; x[-len(r):] += r
+                if voice is not None and j % 3 == 0: dj_fx.say_over(x, voice, min(SR, len(x) // 4))
+            else:
+                if move == "echo": audio[0] = dj_fx.echo_out(audio[0], beat)
+                x = mix(*audio)
+                h = horns[j % len(horns)][:len(x)]; x[:len(h)] += h * 0.7  # hit on the first beat of the blend
             peak = np.abs(x)
             x = np.where(peak > 0.9, np.sign(x) * (0.9 + 0.1 * np.tanh((peak - 0.9) * 10)), x)  # soft limiter
             w.writeframes((x * 32767).astype("<i2").tobytes())
